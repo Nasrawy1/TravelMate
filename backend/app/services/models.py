@@ -200,6 +200,17 @@ class CostItem(StrictModel):
         return self
 
 
+class ProjectedTotalRange(StrictModel):
+    minimum_usd: Money
+    maximum_usd: Money
+
+    @model_validator(mode="after")
+    def maximum_is_not_below_minimum(self) -> "ProjectedTotalRange":
+        if self.maximum_usd < self.minimum_usd:
+            raise ValueError("maximum_usd must be greater than or equal to minimum_usd")
+        return self
+
+
 class BudgetOutput(StrictModel):
     budget_usd: Money
     selected_flight_offer_id: str | None
@@ -207,6 +218,16 @@ class BudgetOutput(StrictModel):
     provider_subtotal_usd: Money
     estimated_subtotal_usd: Money
     projected_total_usd: Money | None
+    available_subtotal_usd: Money | None = None
+    budget_assessment: Literal[
+        "within_budget",
+        "within_budget_available_prices",
+        "within_budget_range",
+        "range_crosses_budget",
+        "over_budget",
+        "uncertain",
+    ] | None = None
+    projected_total_range_usd: ProjectedTotalRange | None = None
     status: Literal["within_budget", "over_budget", "uncertain"]
     missing_categories: list[Category]
     notes: list[str]

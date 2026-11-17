@@ -199,6 +199,9 @@
     "provider_subtotal_usd": 550,
     "estimated_subtotal_usd": 40,
     "projected_total_usd": null,
+    "available_subtotal_usd": 590,
+    "budget_assessment": "over_budget",
+    "projected_total_range_usd": null,
     "status": "over_budget",
     "missing_categories": [
       "flights",

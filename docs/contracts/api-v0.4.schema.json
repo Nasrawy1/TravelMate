@@ -653,6 +653,62 @@
                 }
               ]
             },
+            "available_subtotal_usd": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sum of priced provider and estimate entries; null when there are no priced entries."
+            },
+            "budget_assessment": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "within_budget",
+                    "within_budget_available_prices",
+                    "within_budget_range",
+                    "range_crosses_budget",
+                    "over_budget",
+                    "uncertain"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "projected_total_range_usd": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "minimum_usd": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "maximum_usd": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "minimum_usd",
+                    "maximum_usd"
+                  ],
+                  "additionalProperties": false,
+                  "description": "maximum_usd must be greater than or equal to minimum_usd; runtime validation enforces this cross-field rule."
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Finite projected range; null until bounded inputs are available."
+            },
             "status": {
               "enum": [
                 "within_budget",

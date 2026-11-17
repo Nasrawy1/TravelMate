@@ -219,13 +219,17 @@
     ],
     "provider_subtotal_usd": 900,
     "estimated_subtotal_usd": 190,
-    "projected_total_usd": null,
-    "status": "uncertain",
+    "projected_total_usd": 1090,
+    "available_subtotal_usd": 1090,
+    "budget_assessment": "within_budget_available_prices",
+    "projected_total_range_usd": null,
+    "status": "within_budget",
     "missing_categories": [
       "taxes_fees"
     ],
     "notes": [
-      "Hotel tax is unknown."
+      "Hotel tax is unknown.",
+      "Based on available prices; additional taxes or fees may apply."
     ]
   },
   "warnings": [

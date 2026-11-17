@@ -140,14 +140,36 @@ def response_check(r, req):
     require(set(budget["missing_categories"]) == missing, "missing category set")
     p = sum((money(i["amount_usd"]) for i in items if i["kind"] == "provider"), Decimal(0))
     e = sum((money(i["amount_usd"]) for i in items if i["kind"] == "estimate"), Decimal(0))
-    total = None if missing else p+e
+    material_missing = missing - {"taxes_fees"}
+    priced_items = [i for i in items if i["kind"] in ("provider", "estimate") and i["amount_usd"] is not None]
+    available = p+e if priced_items else None
+    total = available if not material_missing and available is not None else None
     require(money(budget["provider_subtotal_usd"]) == p and money(budget["estimated_subtotal_usd"]) == e, "subtotals")
     require((budget["projected_total_usd"] is None) if total is None else
             (budget["projected_total_usd"] is not None and money(budget["projected_total_usd"]) == total), "total")
+    if "available_subtotal_usd" in budget:
+        require((budget["available_subtotal_usd"] is None) if available is None else
+                (budget["available_subtotal_usd"] is not None and money(budget["available_subtotal_usd"]) == available),
+                "available subtotal")
     limit = money(budget["budget_usd"])
     status = "over_budget" if p > limit or (total is not None and total > limit) else (
         "within_budget" if total is not None else "uncertain")
     require(budget["status"] == status, "budget status")
+    if "budget_assessment" in budget:
+        if p > limit or (total is not None and total > limit):
+            assessment = "over_budget"
+        elif missing == {"taxes_fees"} and available is not None:
+            assessment = "within_budget_available_prices"
+        elif material_missing:
+            assessment = "uncertain"
+        elif total is not None:
+            assessment = "within_budget"
+        else:
+            assessment = "uncertain"
+        require(budget["budget_assessment"] == assessment, "budget assessment")
+    if "projected_total_range_usd" in budget:
+        total_range = budget["projected_total_range_usd"]
+        require(total_range is None, "range must remain null until bounded inputs exist")
 
 def main():
     Draft202012Validator.check_schema(SCHEMA)
@@ -174,6 +196,7 @@ def main():
         ("within-budget.json", lambda r: r["budget"].update(provider_subtotal_usd=900)),
         ("no-prices.json", lambda r: r.update(live_integration_status="price_received")),
         ("known-minimum-over-budget.json", lambda r: r["budget"].update(status="uncertain")),
+        ("unknown-taxes.json", lambda r: r["budget"].update(projected_total_usd=None)),
     ]
     for filename, mutate in mutations:
         original, req = responses[filename]

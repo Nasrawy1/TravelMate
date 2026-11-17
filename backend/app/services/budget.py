@@ -239,7 +239,19 @@ def calculate_budget(data: BudgetInput) -> BudgetOutput:
     ))
     unknown_items = [item for item in items if item.kind == "unknown"]
     missing = list(dict.fromkeys(item.category for item in unknown_items))
-    projected = None if unknown_items else cents(provider + estimated)
+    material_unknown_items = [item for item in unknown_items if item.category != "taxes_fees"]
+    priced_items = [
+        item for item in items
+        if item.kind in ("provider", "estimate") and item.amount_usd is not None
+    ]
+    available_subtotal = cents(provider + estimated) if priced_items else None
+    projected = (
+        available_subtotal
+        if not material_unknown_items and available_subtotal is not None
+        else None
+    )
+    taxes_only_unknown = bool(unknown_items) and not material_unknown_items
+
     if provider > data.budget_usd or (projected is not None and projected > data.budget_usd):
         status = "over_budget"
     elif projected is not None:
@@ -247,8 +259,25 @@ def calculate_budget(data: BudgetInput) -> BudgetOutput:
     else:
         status = "uncertain"
 
+    if provider > data.budget_usd or (projected is not None and projected > data.budget_usd):
+        budget_assessment = "over_budget"
+    elif taxes_only_unknown and available_subtotal is not None and available_subtotal <= data.budget_usd:
+        budget_assessment = "within_budget_available_prices"
+        notes.append("Based on available prices; additional taxes or fees may apply.")
+    elif material_unknown_items:
+        budget_assessment = "uncertain"
+    elif projected is not None:
+        budget_assessment = "within_budget"
+    else:
+        budget_assessment = "uncertain"
+
     for category in missing:
-        notes.append(f"{category} includes unknown costs; projected total is incomplete.")
+        if category == "taxes_fees" and not material_unknown_items:
+            notes.append(
+                "taxes_fees includes unknown costs; the available-price projection excludes these additional taxes or fees."
+            )
+        else:
+            notes.append(f"{category} includes unknown costs; projected total is incomplete.")
 
     return BudgetOutput(
         budget_usd=data.budget_usd,
@@ -257,6 +286,9 @@ def calculate_budget(data: BudgetInput) -> BudgetOutput:
         provider_subtotal_usd=provider,
         estimated_subtotal_usd=estimated,
         projected_total_usd=projected,
+        available_subtotal_usd=available_subtotal,
+        budget_assessment=budget_assessment,
+        projected_total_range_usd=None,
         status=status,
         missing_categories=missing,
         notes=notes,
