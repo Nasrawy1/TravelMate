@@ -288,12 +288,13 @@ def test_return_date_rejects_unix_timestamp() -> None:
 
 
 def test_valid_yyyy_mm_dd_accepted() -> None:
+    start = datetime.now(timezone.utc).date() + timedelta(days=5)
     with make_client(authenticated=True) as client:
         response = client.post(
             "/api/v1/trips/generate",
             json=request_payload(
-                start_date="2026-12-01",
-                return_date="2026-12-04",
+                start_date=start.isoformat(),
+                return_date=(start + timedelta(days=3)).isoformat(),
             ),
         )
 

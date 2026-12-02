@@ -7,7 +7,7 @@ boundary. Generation does not write trips to Supabase.
 
 import asyncio
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -28,6 +28,7 @@ router = APIRouter()
 
 GENERATION_TIMEOUT_SECONDS = 60
 AI_RESERVE_SECONDS = 25
+# TODO(API-06 / Ziyad): id, food and local_transport are pending the approved estimation policy.
 ESTIMATION_POLICY = {"id": None, "food": None, "local_transport": None}
 
 
@@ -252,6 +253,45 @@ def _warnings(*sources: object) -> list[dict[str, str]]:
     return result
 
 
+def _ancillary_amount(ai: dict[str, Any], category: str) -> Any:
+    ancillary = ai.get("ancillary_estimates")
+    if not isinstance(ancillary, dict):
+        return None
+    estimate = ancillary.get(category)
+    return estimate.get("amount_usd") if isinstance(estimate, dict) else None
+
+
+def _combined_ancillary_range(ai: dict[str, Any]) -> dict[str, Decimal] | None:
+    cost_breakdown = ai.get("cost_breakdown")
+    if not isinstance(cost_breakdown, dict):
+        return None
+
+    lows: list[Decimal] = []
+    highs: list[Decimal] = []
+    for category in ("food", "local_transport"):
+        category_data = cost_breakdown.get(category)
+        interval = category_data.get("whole_trip_range_usd") if isinstance(category_data, dict) else None
+        if not isinstance(interval, dict):
+            return None
+        low_value, high_value = interval.get("low_usd"), interval.get("high_usd")
+        if any(isinstance(value, bool) or not isinstance(value, (int, float, Decimal))
+               for value in (low_value, high_value)):
+            return None
+        try:
+            low, high = Decimal(str(low_value)), Decimal(str(high_value))
+        except (InvalidOperation, TypeError, ValueError):
+            return None
+        if not low.is_finite() or not high.is_finite() or low < 0 or high < low:
+            return None
+        lows.append(low)
+        highs.append(high)
+
+    return {
+        "minimum_usd": sum(lows, Decimal("0.00")),
+        "maximum_usd": sum(highs, Decimal("0.00")),
+    }
+
+
 def _consume_background_task_exception(task: asyncio.Task[Any]) -> None:
     """Retrieve exceptions from an adapter task that outlived its request deadline."""
     if not task.cancelled():
@@ -358,8 +398,9 @@ async def generate_trip(
             flights_data={"selected_outbound_flight": None, "selected_return_flight": None},
             selected_hotel=None,
             activities=ai.get("budget_activities", []),
-            food=None,
-            local_transport=None,
+            food=_ancillary_amount(ai, "food"),
+            local_transport=_ancillary_amount(ai, "local_transport"),
+            projected_total_range_usd=_combined_ancillary_range(ai),
             flight_candidates=[candidate.model_dump() for candidate in flight_candidates],
             hotel_candidates=[candidate.model_dump() for candidate in hotel_candidates],
         )

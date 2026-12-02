@@ -130,6 +130,17 @@ class AdditionalFee(StrictModel):
         return self
 
 
+class ProjectedTotalRange(StrictModel):
+    minimum_usd: Money
+    maximum_usd: Money
+
+    @model_validator(mode="after")
+    def maximum_is_not_below_minimum(self) -> "ProjectedTotalRange":
+        if self.maximum_usd < self.minimum_usd:
+            raise ValueError("maximum_usd must be greater than or equal to minimum_usd")
+        return self
+
+
 class BudgetInput(StrictModel):
     budget_usd: Money
     flights_data: FlightsData
@@ -140,6 +151,7 @@ class BudgetInput(StrictModel):
     additional_fees: list[AdditionalFee] = Field(default_factory=list)
     flight_candidates: list[OfferCandidate] = Field(default_factory=list)
     hotel_candidates: list[OfferCandidate] = Field(default_factory=list)
+    projected_total_range_usd: ProjectedTotalRange | None = None
 
     @field_validator("budget_usd")
     @classmethod
@@ -197,17 +209,6 @@ class CostItem(StrictModel):
     def amount_matches_kind(self) -> "CostItem":
         if (self.kind == "unknown") != (self.amount_usd is None):
             raise ValueError("unknown costs require null amount; known costs require an amount")
-        return self
-
-
-class ProjectedTotalRange(StrictModel):
-    minimum_usd: Money
-    maximum_usd: Money
-
-    @model_validator(mode="after")
-    def maximum_is_not_below_minimum(self) -> "ProjectedTotalRange":
-        if self.maximum_usd < self.minimum_usd:
-            raise ValueError("maximum_usd must be greater than or equal to minimum_usd")
         return self
 
 

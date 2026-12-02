@@ -658,6 +658,65 @@ def test_projected_total_range_is_null_without_bounded_inputs() -> None:
     result = calculate_budget(budget_input())
 
     assert result.projected_total_range_usd is None
+    assert result.budget_assessment == "within_budget"
+
+
+def test_projected_total_range_within_budget_sets_range_assessment() -> None:
+    total_range = ProjectedTotalRange(minimum_usd=Decimal("800"), maximum_usd=Decimal("900"))
+    result = calculate_budget(budget_input(
+        budget_usd=Decimal("1000"), projected_total_range_usd=total_range
+    ))
+
+    assert result.projected_total_range_usd == total_range
+    assert result.budget_assessment == "within_budget_range"
+
+
+def test_projected_total_range_crossing_budget_sets_crossing_assessment() -> None:
+    result = calculate_budget(budget_input(
+        budget_usd=Decimal("700"),
+        projected_total_range_usd=ProjectedTotalRange(
+            minimum_usd=Decimal("600"), maximum_usd=Decimal("800")
+        ),
+    ))
+
+    assert result.budget_assessment == "range_crosses_budget"
+
+
+def test_projected_total_range_above_budget_sets_over_budget_assessment() -> None:
+    result = calculate_budget(budget_input(
+        budget_usd=Decimal("600"),
+        projected_total_range_usd=ProjectedTotalRange(
+            minimum_usd=Decimal("650"), maximum_usd=Decimal("750")
+        ),
+    ))
+
+    assert result.provider_subtotal_usd < result.budget_usd
+    assert result.budget_assessment == "over_budget"
+
+
+def test_material_unknown_takes_precedence_over_projected_range() -> None:
+    result = calculate_budget(budget_input(
+        flights_data=FlightsData(),
+        projected_total_range_usd=ProjectedTotalRange(
+            minimum_usd=Decimal("100"), maximum_usd=Decimal("200")
+        ),
+    ))
+
+    assert result.projected_total_usd is None
+    assert result.projected_total_range_usd is not None
+    assert result.budget_assessment == "uncertain"
+
+
+def test_provider_over_budget_takes_precedence_over_projected_range() -> None:
+    result = calculate_budget(budget_input(
+        budget_usd=Decimal("500"),
+        projected_total_range_usd=ProjectedTotalRange(
+            minimum_usd=Decimal("100"), maximum_usd=Decimal("200")
+        ),
+    ))
+
+    assert result.provider_subtotal_usd > result.budget_usd
+    assert result.budget_assessment == "over_budget"
 
 
 def test_projected_total_range_rejects_maximum_below_minimum() -> None:

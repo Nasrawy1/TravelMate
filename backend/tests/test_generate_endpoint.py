@@ -171,6 +171,68 @@ def test_success_returns_contract_shape_and_request_id(monkeypatch):
     fake_database.assert_not_called()
 
 
+def test_api06_ancillary_estimates_and_deduped_ranges_feed_budget(monkeypatch):
+    payload = request_payload()
+    payload["return_date"] = (
+        date.fromisoformat(payload["start_date"]) + timedelta(days=2)
+    ).isoformat()
+    middle_date = (date.fromisoformat(payload["start_date"]) + timedelta(days=1)).isoformat()
+    travel = travel_success(payload)
+    ai = ai_success(payload)
+    excursion = {
+        "order": 1,
+        "name": "Included-transport excursion",
+        "area": "Rome",
+        "description": "A day trip that includes its own transport.",
+        "cost": {"amount_usd": 120, "kind": "estimate", "coverage": "all_travelers"},
+    }
+    ai["itinerary"][1]["activities"] = [excursion]
+    ai["budget_activities"] = [{
+        "label": excursion["name"],
+        "kind": "estimate",
+        "amount_usd": 120,
+        "activity_ref": {"date": middle_date, "order": 1},
+        "basis": "Adapter estimate.",
+    }]
+    ai["ancillary_estimates"] = {
+        "food": {"amount_usd": 140.0, "kind": "estimate", "basis": "Meals.", "policy_id": "test-policy"},
+        "local_transport": {
+            "amount_usd": 60.0, "kind": "estimate", "basis": "Outing days only.", "policy_id": "test-policy"
+        },
+    }
+    ai["cost_breakdown"] = {
+        "activities": [{
+            "date": middle_date, "order": 1, "includes_transport": True,
+        }],
+        "food": {"whole_trip_range_usd": {"low_usd": 100.0, "high_usd": 200.0}},
+        "local_transport": {
+            "whole_trip_range_usd": {"low_usd": 40.0, "high_usd": 80.0},
+            "excluded_activity_refs": [{"date": middle_date, "order": 1}],
+        },
+    }
+    from app.api.routes import trips
+    monkeypatch.setattr(trips, "search_travel", lambda *a, **k: travel)
+    monkeypatch.setattr(trips, "generate_itinerary", lambda *a, **k: ai)
+
+    with make_client() as client:
+        response = client.post("/api/v1/trips/generate", json=payload)
+
+    assert response.status_code == 200, response.text
+    budget = response.json()["budget"]
+    food_lines = [item for item in budget["cost_items"] if item["category"] == "food"]
+    transport_lines = [item for item in budget["cost_items"] if item["category"] == "local_transport"]
+    activity_lines = [item for item in budget["cost_items"] if item["category"] == "activities"]
+    assert len(food_lines) == 1 and food_lines[0]["amount_usd"] == 140.0
+    assert len(transport_lines) == 1 and transport_lines[0]["amount_usd"] == 60.0
+    assert len(activity_lines) == 1 and activity_lines[0]["amount_usd"] == 120.0
+    assert ai["cost_breakdown"]["local_transport"]["excluded_activity_refs"] == [
+        {"date": middle_date, "order": 1}
+    ]
+    assert budget["estimated_subtotal_usd"] == 320.0
+    assert budget["projected_total_range_usd"] == {"minimum_usd": 140.0, "maximum_usd": 280.0}
+    assert budget["budget_assessment"] == "within_budget_range"
+
+
 def test_partial_success_when_travel_is_unavailable(monkeypatch):
     payload = request_payload()
     from app.api.routes import trips

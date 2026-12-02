@@ -259,13 +259,23 @@ def calculate_budget(data: BudgetInput) -> BudgetOutput:
     else:
         status = "uncertain"
 
-    if provider > data.budget_usd or (projected is not None and projected > data.budget_usd):
+    projected_range = data.projected_total_range_usd
+    if provider > data.budget_usd:
+        budget_assessment = "over_budget"
+    elif material_unknown_items:
+        budget_assessment = "uncertain"
+    elif projected_range is not None:
+        if projected_range.minimum_usd > data.budget_usd:
+            budget_assessment = "over_budget"
+        elif projected_range.maximum_usd <= data.budget_usd:
+            budget_assessment = "within_budget_range"
+        else:
+            budget_assessment = "range_crosses_budget"
+    elif projected is not None and projected > data.budget_usd:
         budget_assessment = "over_budget"
     elif taxes_only_unknown and available_subtotal is not None and available_subtotal <= data.budget_usd:
         budget_assessment = "within_budget_available_prices"
         notes.append("Based on available prices; additional taxes or fees may apply.")
-    elif material_unknown_items:
-        budget_assessment = "uncertain"
     elif projected is not None:
         budget_assessment = "within_budget"
     else:
@@ -288,7 +298,7 @@ def calculate_budget(data: BudgetInput) -> BudgetOutput:
         projected_total_usd=projected,
         available_subtotal_usd=available_subtotal,
         budget_assessment=budget_assessment,
-        projected_total_range_usd=None,
+        projected_total_range_usd=projected_range,
         status=status,
         missing_categories=missing,
         notes=notes,
