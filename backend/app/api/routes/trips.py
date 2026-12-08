@@ -28,8 +28,12 @@ router = APIRouter()
 
 GENERATION_TIMEOUT_SECONDS = 60
 AI_RESERVE_SECONDS = 25
-# TODO(API-06 / Ziyad): id, food and local_transport are pending the approved estimation policy.
-ESTIMATION_POLICY = {"id": None, "food": None, "local_transport": None}
+# Approved estimation policy (PLAN-02). Approved by Nasrawy 2026-12-08; id must be listed in TRAVELMATE_APPROVED_POLICY_IDS.
+ESTIMATION_POLICY = {
+    "id": "api06-food-transport-v1",
+    "food": "Per person per day: three local meals at mid-range local prices, on itinerary dates with meals at the destination.",
+    "local_transport": "Per group per day: taxi or ride-hailing inside the destination city on days with planned outings; excludes activities that include their own transport.",
+}
 
 
 def _error(
