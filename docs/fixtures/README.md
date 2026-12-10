@@ -9,8 +9,8 @@ These are synthetic contract examples, not fetched prices, approved estimate rat
 | over-budget.json | 200 | Same costs, budget 1000; over_budget |
 | partial-prices.json | 200 | Hotel/tax 550 + activities 40; total null, uncertain |
 | no-prices.json | 200 | No travel offers; activities 40; total null, uncertain |
-| known-minimum-over-budget.json | 200 | Known 550 > budget 500; total null, over_budget |
-| unknown-taxes.json | 200 | Base provider 900 + estimates 190; unknown tax, total null |
+| known-minimum-over-budget.json | 200 | Known provider subtotal 550 > budget 500; available subtotal 590, total null, over_budget |
+| unknown-taxes.json | 200 | Base provider 900 + estimates 190; tax unknown, available subtotal/projected total 1090, within_budget based on available prices with caveat |
 | unauthorized.json | 401 | Sign-in/session action |
 | validation-error.json | 422 | Field error |
 | ai-failure.json | 502 | Invalid AI output |

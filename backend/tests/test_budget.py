@@ -12,6 +12,7 @@ from app.services.models import (
     FlightsData,
     HotelOffer,
     OfferCandidate,
+    ProjectedTotalRange,
     SelectedFlight,
 )
 
@@ -180,14 +181,49 @@ def test_hotel_tax_is_itemized_once_and_not_added_to_inclusive_total_twice() -> 
     assert result.provider_subtotal_usd == Decimal("576.76")
 
 
-def test_unknown_hotel_taxes_are_not_zero_and_prevent_complete_total() -> None:
-    result = calculate_budget(budget_input(selected_hotel=hotel(taxes_and_fees_usd=None, total_price_usd=None)))
+def test_unknown_hotel_taxes_use_qualified_available_price_assessment() -> None:
+    result = calculate_budget(budget_input(
+        selected_hotel=hotel(taxes_and_fees_usd=None, total_price_usd=None)
+    ))
 
     tax = next(item for item in result.cost_items if item.category == "taxes_fees")
     assert tax.amount_usd is None
+    assert tax.kind == "unknown"
     assert "taxes_fees" in result.missing_categories
+    assert result.projected_total_usd == Decimal("551.56")
+    assert result.available_subtotal_usd == Decimal("551.56")
+    assert result.budget_assessment == "within_budget_available_prices"
+    assert result.status == "within_budget"
+    assert "Based on available prices; additional taxes or fees may apply." in result.notes
+
+
+def test_taxes_only_unknown_with_available_subtotal_over_budget_is_over_budget() -> None:
+    result = calculate_budget(budget_input(
+        budget_usd=Decimal("800"),
+        selected_hotel=hotel(taxes_and_fees_usd=None, total_price_usd=None),
+        food=Decimal("300"),
+    ))
+
+    assert result.provider_subtotal_usd == Decimal("551.56")
+    assert result.available_subtotal_usd == Decimal("851.56")
+    assert result.projected_total_usd == Decimal("851.56")
+    assert result.budget_assessment == "over_budget"
+    assert result.status == "over_budget"
+
+
+def test_material_unknown_category_keeps_assessment_uncertain() -> None:
+    result = calculate_budget(budget_input(
+        flights_data=FlightsData(),
+        food=Decimal("20"),
+        local_transport=Decimal("10"),
+    ))
+
     assert result.projected_total_usd is None
+    assert result.available_subtotal_usd == Decimal("223.20")
+    assert result.budget_assessment == "uncertain"
     assert result.status == "uncertain"
+    assert result.missing_categories == ["flights"]
+    assert "Based on available prices; additional taxes or fees may apply." not in result.notes
 
 
 @pytest.mark.parametrize("value", ["-0.01", "NaN", "Infinity", "-Infinity", "0.004"])
@@ -242,6 +278,7 @@ def test_provider_minimum_over_budget_wins_even_with_unknown_costs() -> None:
 
     assert result.provider_subtotal_usd == Decimal("551.56")
     assert result.projected_total_usd is None
+    assert result.budget_assessment == "over_budget"
     assert result.status == "over_budget"
 
 
@@ -293,8 +330,10 @@ def test_unknown_fee_stays_unknown() -> None:
     }]))
 
     assert "taxes_fees" in result.missing_categories
-    assert result.projected_total_usd is None
-    assert result.status == "uncertain"
+    assert result.projected_total_usd == Decimal("576.76")
+    assert result.budget_assessment == "within_budget_available_prices"
+    assert result.status == "within_budget"
+    assert "Based on available prices; additional taxes or fees may apply." in result.notes
 
 
 def test_ziyad_fixture_slice_and_unknown_activity_path() -> None:
@@ -597,6 +636,92 @@ def test_ledger_items_are_rounded_to_cents_before_summing() -> None:
     assert [item.amount_usd for item in result.cost_items if item.kind == "provider"][:2] == [
         Decimal("10.00"), Decimal("10.00")
     ]
+
+
+def test_food_is_counted_once_and_zero_cost_activities_are_preserved() -> None:
+    activity = ActivityItem(
+        label="Free walk", kind="estimate", amount_usd=Decimal("0"),
+        activity_ref=ActivityRef(date=date(2026, 11, 5), order=1), basis="Zero-cost activity.",
+    )
+    result = calculate_budget(budget_input(activities=[activity], food=Decimal("22")))
+
+    food_lines = [item for item in result.cost_items if item.category == "food"]
+    activity_lines = [item for item in result.cost_items if item.category == "activities"]
+    assert len(food_lines) == 1
+    assert food_lines[0].amount_usd == Decimal("22.00")
+    assert len(activity_lines) == 1
+    assert activity_lines[0].amount_usd == Decimal("0.00")
+    assert result.estimated_subtotal_usd == Decimal("22.00")
+
+
+def test_projected_total_range_is_null_without_bounded_inputs() -> None:
+    result = calculate_budget(budget_input())
+
+    assert result.projected_total_range_usd is None
+    assert result.budget_assessment == "within_budget"
+
+
+def test_projected_total_range_within_budget_sets_range_assessment() -> None:
+    total_range = ProjectedTotalRange(minimum_usd=Decimal("800"), maximum_usd=Decimal("900"))
+    result = calculate_budget(budget_input(
+        budget_usd=Decimal("1000"), projected_total_range_usd=total_range
+    ))
+
+    assert result.projected_total_range_usd == total_range
+    assert result.budget_assessment == "within_budget_range"
+
+
+def test_projected_total_range_crossing_budget_sets_crossing_assessment() -> None:
+    result = calculate_budget(budget_input(
+        budget_usd=Decimal("700"),
+        projected_total_range_usd=ProjectedTotalRange(
+            minimum_usd=Decimal("600"), maximum_usd=Decimal("800")
+        ),
+    ))
+
+    assert result.budget_assessment == "range_crosses_budget"
+
+
+def test_projected_total_range_above_budget_sets_over_budget_assessment() -> None:
+    result = calculate_budget(budget_input(
+        budget_usd=Decimal("600"),
+        projected_total_range_usd=ProjectedTotalRange(
+            minimum_usd=Decimal("650"), maximum_usd=Decimal("750")
+        ),
+    ))
+
+    assert result.provider_subtotal_usd < result.budget_usd
+    assert result.budget_assessment == "over_budget"
+
+
+def test_material_unknown_takes_precedence_over_projected_range() -> None:
+    result = calculate_budget(budget_input(
+        flights_data=FlightsData(),
+        projected_total_range_usd=ProjectedTotalRange(
+            minimum_usd=Decimal("100"), maximum_usd=Decimal("200")
+        ),
+    ))
+
+    assert result.projected_total_usd is None
+    assert result.projected_total_range_usd is not None
+    assert result.budget_assessment == "uncertain"
+
+
+def test_provider_over_budget_takes_precedence_over_projected_range() -> None:
+    result = calculate_budget(budget_input(
+        budget_usd=Decimal("500"),
+        projected_total_range_usd=ProjectedTotalRange(
+            minimum_usd=Decimal("100"), maximum_usd=Decimal("200")
+        ),
+    ))
+
+    assert result.provider_subtotal_usd > result.budget_usd
+    assert result.budget_assessment == "over_budget"
+
+
+def test_projected_total_range_rejects_maximum_below_minimum() -> None:
+    with pytest.raises(ValidationError):
+        ProjectedTotalRange(minimum_usd=Decimal("20"), maximum_usd=Decimal("10"))
 
 
 def test_synthetic_flight_id_format() -> None:
